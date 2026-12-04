@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -44,6 +45,10 @@ class NodeTests(unittest.TestCase):
         self.assertEqual(self.extension.NODE_DISPLAY_NAME_MAPPINGS[node_id], "Configurable Combo")
         self.assertEqual(node.INPUT_TYPES(), {"required": {"value": ("COMBO", {"options": [], "default": ""})}})
         self.assertEqual(node.RETURN_TYPES, ("COMBO",))
+        self.assertEqual(json.dumps(node.RETURN_TYPES), '["COMBO"]')
+        output_type = node.RETURN_TYPES[0]
+        self.assertFalse(output_type != ["flux1-dev-fp8.safetensors"])
+        self.assertTrue(output_type != "INT")
         self.assertIs(node.VALIDATE_INPUTS(), True)
         value = "SDXL/Model With Spaces.safetensors"
         self.assertIs(node.VALIDATE_INPUTS(value=value), True)
