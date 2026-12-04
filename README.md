@@ -1,8 +1,8 @@
 # ComfyUI-Vizzie
 
-ComfyUI-Vizzie adds numeric controls with per-node settings for minimum,
-maximum, and step. Use them for workflow parameters such as image
-dimensions, frame counts, and decimal values.
+ComfyUI-Vizzie adds configurable numeric controls and a filterable dropdown
+for workflow parameters such as image dimensions, frame counts, checkpoints,
+and samplers.
 
 | Node | Output | Default step |
 | --- | --- | --- |
@@ -10,9 +10,11 @@ dimensions, frame counts, and decimal values.
 | **Configurable Int Slider** | `INT` | `1` |
 | **Configurable Float** | `FLOAT` | `0.1` |
 | **Configurable Float Slider** | `FLOAT` | `0.1` |
+| **Configurable Combo** | `COMBO` | — |
 
 The Slider variants are identical to the numeric versions, other than
 the display mode.
+
 ## Installation
 
 Clone the repository into your ComfyUI installation's `custom_nodes` directory.
@@ -27,7 +29,7 @@ and its frontend. See the [ComfyUI custom node installation
 guide](https://docs.comfy.org/installation/install_custom_node) for help
 finding your installation directory.
 
-## Usage
+## Numeric controls
 
 1. Search for one of the nodes listed above, or find
    them under **utilities → primitive**.
@@ -40,7 +42,7 @@ finding your installation directory.
    be less than or equal to the maximum.
 4. Set the node's `value` widget.
 
-All variants copy `min`, `max`, and `step` from the first connected
+The numeric variants copy `min`, `max`, and `step` from the first connected
 widget of the matching type with compatible settings. They adopt the
 widget's name as their title and snap their current value to its grid.
 Additional connections keep the current title and settings while
@@ -59,16 +61,41 @@ Choose bounds and a step that match the downstream node or model.
 Snapping happens in the ComfyUI frontend. If you wire an upstream node
 into `value` or supply it directly in an API prompt, the backend passes
 that value through unchanged.
+## Configurable Combo
 
+1. Add **Configurable Combo** from **utilities → primitive** and connect its
+   output to a native dropdown input, such as a checkpoint or sampler. Expose
+   the destination widget as an input first if needed.
+2. To filter the dropdown, open the node's properties and edit
+   `includeSubstrings` and `excludeSubstrings`. Separate terms with `|`.
+   For example, include `sdxl/ | flux/` and exclude `experimental | backup`.
+3. Choose a value from the filtered dropdown. The node passes the exact
+   selected value to the connected input.
+
+Each term matches a literal substring case-insensitively. Leading and
+trailing whitespace and empty terms are ignored. An empty include field
+starts with all options. Otherwise, the dropdown keeps options that match
+any include term. It then removes options that match any exclude term,
+preserving the source order.
+
+The first compatible widget supplies the choices, initial selection, and
+node title. That configuration stays in effect while any compatible widget
+remains connected. After the last one disconnects, the next compatible
+connection supplies a fresh configuration. Workflows save the source widget
+reference and filters, and rebuild the dropdown from the source on reload.
+
+The selection is preserved while it remains available. If a filter removes
+it, choose another value before queueing. If the filtered list is empty,
+the dropdown displays `(no match for filters)`.
 
 ## Subgraphs
 
 All nodes support promoting the `value` widget to the parent subgraph
-node. Configure `min`, `max`, and `step` on the inner node, then use
-ComfyUI's widget promotion to expose `value` on the parent. Edit the
-promoted value from the parent graph. The promoted control uses the
-inner node's grid and re-snaps its stored value when the constraints
-change or the workflow loads. See the [ComfyUI subgraph
+node. Use ComfyUI's widget promotion to expose `value` on the parent.
+Promoted numeric controls use the inner node's grid and re-snap their
+stored values when the constraints change or the workflow loads. A promoted
+Configurable Combo uses the inner node's filtered choices and refreshes
+them on reload. See the [ComfyUI subgraph
 guide](https://docs.comfy.org/interface/features/subgraph) for help
 working with subgraphs.
 

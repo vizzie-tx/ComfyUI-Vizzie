@@ -38,6 +38,20 @@ class NodeTests(unittest.TestCase):
                 self.assertEqual(node.INPUT_TYPES(), {"required": {"value": (kind, options)}})
                 self.assertEqual(getattr(node(), node.FUNCTION)(value=value), (value,))
 
+    def test_combo_contract(self):
+        node_id = "Vizzie_ConfigurableCombo"
+        node = self.extension.NODE_CLASS_MAPPINGS[node_id]
+        self.assertEqual(self.extension.NODE_DISPLAY_NAME_MAPPINGS[node_id], "Configurable Combo")
+        self.assertEqual(node.INPUT_TYPES(), {"required": {"value": ("COMBO", {"options": [], "default": ""})}})
+        self.assertEqual(node.RETURN_TYPES, ("COMBO",))
+        self.assertIs(node.VALIDATE_INPUTS(), True)
+        value = "SDXL/Model With Spaces.safetensors"
+        self.assertIs(node.VALIDATE_INPUTS(value=value), True)
+        self.assertEqual(getattr(node(), node.FUNCTION)(value=value), (value,))
+        self.assertIsInstance(node.VALIDATE_INPUTS(value=""), str)
+        with self.assertRaisesRegex(ValueError, "Select a Configurable Combo option"):
+            node().execute("")
+
     def test_frontend_entry_points_exist(self):
         web = ROOT / self.extension.WEB_DIRECTORY
         for filename in ("configurable_int.js", "configurable_float.js"):
