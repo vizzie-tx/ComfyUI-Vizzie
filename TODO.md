@@ -33,7 +33,20 @@ Randomize has automated batch coverage. The other five modes were verified
 in the browser. See the [Configurable Seed guide](README.md#configurable-seed)
 for mode and queue behavior.
 
-## 3. JSON Presets
+## 3. Configurable Boolean
+
+- [ ] Evaluate the benefit in the example control panel. The main use case is exposing an existing toggle while turning a workflow into a reusable subgraph.
+- [ ] On the first compatible widget connection, copy the widget name and current value, including `false`. Use that name for the node title and connected subgraph input and output ports, preserving existing custom port labels.
+- [ ] Preserve the saved value and naming on reload. Reuse connection and subgraph naming hooks from the numeric controls or Combo where practical.
+- [ ] Keep a single `BOOLEAN` output. Authors can use a NOT node when they need the complementary value.
+
+## 4. Preview Resolution
+
+- [ ] Add a node with two `INT` inputs, `width` and `height`, and pass both values through unchanged as `INT` outputs.
+- [ ] Display the raw resolution as `width × height`, total megapixels, and the actual aspect ratio calculated as width divided by height.
+- [ ] Display the nearest standard aspect ratio from `1:1`, `2:3`, `3:2`, `4:3`, `3:4`, `16:9`, and `9:16`, along with the percentage error relative to that standard ratio.
+
+## 5. JSON Presets
 
 - [ ] Prototype workflow-defined output slots and verify that ComfyUI accepts the linked types when queueing and preserves the links across save/reload. Use actual width, height, steps, and CFG inputs.
 - [ ] Accept a JSON object with an ordered `outputs` array of names and a `presets` object mapping names to value arrays. Validate that every preset has one value per output and that output names are unique. Report row length and value errors with the preset and output names where applicable.
@@ -54,19 +67,6 @@ for mode and queue behavior.
 ```
 
 The first three outputs infer `INT`, and `cfg` infers `FLOAT`. This covers named resolution presets and can also bundle related sampling settings.
-
-## 4. Configurable Boolean
-
-- [ ] Evaluate the benefit in the example control panel. The main use case is exposing an existing toggle while turning a workflow into a reusable subgraph.
-- [ ] On the first compatible widget connection, copy the widget name and current value, including `false`. Use that name for the node title and connected subgraph input and output ports, preserving existing custom port labels.
-- [ ] Preserve the saved value and naming on reload. Reuse connection and subgraph naming hooks from the numeric controls or Combo where practical.
-- [ ] Keep a single `BOOLEAN` output. Authors can use a NOT node when they need the complementary value.
-
-## 5. ResolutionPreview
-
-- [ ] Add a node with two `INT` inputs, `width` and `height`, and pass both values through unchanged as `INT` outputs.
-- [ ] Display the raw resolution as `width × height`, total megapixels, and the actual aspect ratio calculated as width divided by height.
-- [ ] Display the nearest standard aspect ratio from `1:1`, `2:3`, `3:2`, `4:3`, `3:4`, `16:9`, and `9:16`, along with the percentage error relative to that standard ratio.
 
 ## Supporting work
 

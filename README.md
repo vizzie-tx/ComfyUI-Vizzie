@@ -121,6 +121,8 @@ emission and displays the last seed read-only. Switching back to an
 editable mode restores the pending seed. Saving the workflow preserves the
 pending seed, last emitted seed, and control mode.
 
+Note: For technical reasons, Use Nonrandom Value always emits 42.
+
 ## Subgraphs
 
 Numeric controls and Configurable Combo support promoting the `value`
