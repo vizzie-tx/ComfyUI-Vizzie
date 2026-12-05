@@ -1,8 +1,31 @@
 import { app } from "../../scripts/app.js";
-import { applyProperties, hookPromotedWidget, unhookPromotedWidget, walkGraph, widgetForInput } from "./utils.js";
+import { synchronizeWidget } from "./numeric_widgets.js";
+import { hookedPromotedWidget, hookPromotedWidget, unhookPromotedWidget } from "./promoted_widgets.js";
+import { registerSubgraphPortTitle, renameConnectedSubgraphPorts, renameSubgraphPort } from "./subgraph_ports.js";
+import { connectedWidget, hasOtherWidgetConnection, trackNodeConfiguration, walkGraph } from "./utils.js";
 
 const propertyNames = ["min", "max", "step"];
-const defaultTitles = new Map();
+function hookNumericPromotion(node, widget, snapValue) {
+    if (!widget) return;
+    hookPromotedWidget(node, widget, (value, forward) => {
+        const snapped = snapValue(value, node.properties);
+        const promoted = hookedPromotedWidget(widget);
+        if (snapped !== promoted.value) promoted.value = snapped;
+        return forward(snapped);
+    });
+    const promoted = hookedPromotedWidget(widget);
+    if (promoted) synchronizeWidget(promoted, node.properties, snapValue);
+}
+
+function applyProperties(node, snapValue) {
+    const widget = node.widgets?.find((widget) => widget.name === "value");
+    if (!widget) return;
+
+    synchronizeWidget(widget, node.properties, snapValue);
+    const promoted = hookedPromotedWidget(widget);
+    if (promoted) synchronizeWidget(promoted, node.properties, snapValue);
+    node.setDirtyCanvas?.(true);
+}
 
 function installNumericProperties(nodeType, defaults, snapValue, hasValidGrid) {
     const { onNodeCreated, onPropertyChanged, onConfigure } = nodeType.prototype;
@@ -68,81 +91,19 @@ function installNumericProperties(nodeType, defaults, snapValue, hasValidGrid) {
     return isValid;
 }
 
-function renameSubgraphPort(node, defaultTitle, side, link) {
+function installNumericConnections(nodeType, type, snapValue, isValid) {
+    const { onConnectionsChange } = nodeType.prototype;
     const { LiteGraph } = window;
-    const title = node.title?.trim();
-    if (!title || title === defaultTitle || title === node.constructor.title?.trim()) return;
-
-    const graph = node.graph;
-    if (side === LiteGraph.INPUT && String(link.origin_id) === "-10") {
-        const input = graph.inputs?.[link.origin_slot];
-        if (input && (!input.label || input.label === input.name) && title !== input.name) {
-            graph.renameInput?.(input, title);
-        }
-    } else if (side === LiteGraph.OUTPUT && String(link.target_id) === "-20") {
-        const output = graph.outputs?.[link.target_slot];
-        if (output && (!output.label || output.label === output.name) && title !== output.name) {
-            graph.renameOutput?.(output, title);
-        }
-    }
-}
-
-function renameConnectedSubgraphPorts(graph, sourceNode) {
-    const { LiteGraph } = window;
-    for (const [ports, side] of [[graph.inputs, LiteGraph.INPUT], [graph.outputs, LiteGraph.OUTPUT]]) {
-        for (const port of ports ?? []) {
-            for (const id of port.linkIds ?? []) {
-                const link = graph.getLink(id);
-                if (!link) continue;
-
-                const node = graph.getNodeById(side === LiteGraph.INPUT ? link.target_id : link.origin_id);
-                if (node && (!sourceNode || node === sourceNode) && defaultTitles.has(node.comfyClass)) {
-                    renameSubgraphPort(node, defaultTitles.get(node.comfyClass), side, link);
-                }
-            }
-        }
-    }
-}
-
-app.registerExtension({
-    name: "Vizzie.SubgraphPortLabels",
-    setup() {
-        // Conversion creates boundary links while configuring the new graph.
-        document.addEventListener("subgraph-converted", (event) => {
-            const graph = event.detail?.subgraphNode?.subgraph;
-            if (graph) renameConnectedSubgraphPorts(graph);
-        });
-    },
-});
-
-function installNumericConnections(nodeType, defaultTitle, type, snapValue, isValid) {
-    const { configure, onConnectionsChange } = nodeType.prototype;
-    const { LiteGraph } = window;
-    const configuring = new WeakSet();
+    const configuring = trackNodeConfiguration(nodeType);
 
     function targetConfiguration(graph, link) {
-        if (String(link.target_id) === "-20") return;
-
-        const target = graph.getNodeById(link.target_id);
-        const input = target?.inputs?.[link.target_slot];
-        if (input?.type !== type) return;
-
-        const widget = widgetForInput(target, input);
+        const { widget } = connectedWidget(graph, link, type) ?? {};
         if (!widget?.options) return;
 
         const { min, max, step, step2 } = widget.options;
         const constraints = { min, max, step: step2 ?? step / 10 };
         if (isValid(constraints)) return { constraints, widget };
     }
-
-    nodeType.prototype.configure = function (...args) {
-        configuring.add(this);
-        try {
-            return configure?.apply(this, args);
-        } finally {
-            configuring.delete(this);
-        }
-    };
 
     nodeType.prototype.onConnectionsChange = function (side, slot, connect, link) {
         const result = onConnectionsChange?.apply(this, arguments);
@@ -151,7 +112,7 @@ function installNumericConnections(nodeType, defaultTitle, type, snapValue, isVa
         if (side === LiteGraph.INPUT && String(link.origin_id) === "-10") {
             const widget = this.widgets?.find((widget) => widget.name === "value");
             if (connect) {
-                hookPromotedWidget(this, widget, snapValue);
+                hookNumericPromotion(this, widget, snapValue);
             } else {
                 unhookPromotedWidget(widget);
             }
@@ -160,19 +121,14 @@ function installNumericConnections(nodeType, defaultTitle, type, snapValue, isVa
         const graph = this.graph;
         if (!connect || !graph || configuring.has(this)) return result;
 
-        renameSubgraphPort(this, defaultTitle, side, link);
+        renameSubgraphPort(this, side, link);
         if (side !== LiteGraph.OUTPUT) return result;
 
         const configuration = targetConfiguration(graph, link);
         if (!configuration) return result;
 
-        const { links } = graph;
-        const graphLinks = links instanceof Map ? links.values() : Object.values(links ?? {});
-        // Keep the current settings while another compatible target is connected.
-        for (const other of graphLinks) {
-            if (other.id === link.id || other.origin_id !== link.origin_id) continue;
-            if (targetConfiguration(graph, other)) return result;
-        }
+        if (hasOtherWidgetConnection(graph, link, targetConfiguration)) return result;
+
         const { constraints, widget } = configuration;
         const myWidget = this.widgets?.find((w) => w.name === "value");
         if (myWidget && Number.isFinite(widget.value)) {
@@ -200,16 +156,16 @@ export function registerNumericNodes(extensionNames, snapValue, hasValidGrid) {
 
                 const [type, defaults] = nodeData.input.required.value;
                 const defaultTitle = nodeData.display_name?.trim();
-                defaultTitles.set(nodeName, defaultTitle);
+                registerSubgraphPortTitle(nodeName, defaultTitle);
                 const isValid = installNumericProperties(nodeType, defaults, snapValue, hasValidGrid);
-                installNumericConnections(nodeType, defaultTitle, type, snapValue, isValid);
+                installNumericConnections(nodeType, type, snapValue, isValid);
             },
             async afterConfigureGraph() {
                 walkGraph(app.graph, (node) => {
                     if (node.comfyClass !== nodeName) return;
 
                     const widget = node.widgets?.find((widget) => widget.name === "value");
-                    hookPromotedWidget(node, widget, snapValue);
+                    hookNumericPromotion(node, widget, snapValue);
                 });
             },
         });

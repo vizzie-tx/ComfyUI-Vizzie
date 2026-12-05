@@ -1,10 +1,10 @@
 import { app } from "../../scripts/app.js";
-import { getSubgraphNode, subgraphWidgetForWidget, walkGraph, widgetForInput } from "./utils.js";
+import { registerSubgraphPortTitle, renameConnectedSubgraphPorts, renameSubgraphPort } from "./subgraph_ports.js";
+import { connectedWidget, getSubgraphNode, hasOtherWidgetConnection, subgraphWidgetForWidget, trackNodeConfiguration, walkGraph } from "./utils.js";
 
 const nodeName = "Vizzie_ConfigurableCombo";
 const filterProperties = ["includeSubstrings", "excludeSubstrings"];
 const noMatch = "(no match for filters)";
-let defaultTitle = nodeName;
 
 function comboValues(widget) {
     const values = widget?.options?.values;
@@ -88,60 +88,18 @@ function restoreOptions(node, graph) {
     }
 }
 
-function renameSubgraphPort(node, side, link) {
-    const { LiteGraph } = window;
-    const title = node.title?.trim();
-    if (!title || title === defaultTitle || title === nodeName || title === node.constructor.title?.trim()) return;
-
-    const graph = node.graph;
-    if (side === LiteGraph.INPUT && String(link.origin_id) === "-10") {
-        const input = graph.inputs?.[link.origin_slot];
-        if (input && (!input.label || input.label === input.name) && title !== input.name) {
-            graph.renameInput?.(input, title);
-        }
-    } else if (side === LiteGraph.OUTPUT && String(link.target_id) === "-20") {
-        const output = graph.outputs?.[link.target_slot];
-        if (output && (!output.label || output.label === output.name) && title !== output.name) {
-            graph.renameOutput?.(output, title);
-        }
-    }
-}
-
-function renameConnectedSubgraphPorts(graph, sourceNode) {
-    const { LiteGraph } = window;
-    for (const [ports, side] of [[graph.inputs, LiteGraph.INPUT], [graph.outputs, LiteGraph.OUTPUT]]) {
-        for (const port of ports ?? []) {
-            for (const id of port.linkIds ?? []) {
-                const link = graph.getLink(id);
-                if (!link) continue;
-
-                const node = graph.getNodeById(side === LiteGraph.INPUT ? link.target_id : link.origin_id);
-                if (node?.comfyClass === nodeName && (!sourceNode || node === sourceNode)) {
-                    renameSubgraphPort(node, side, link);
-                }
-            }
-        }
-    }
-}
-
 app.registerExtension({
     name: "Vizzie.ConfigurableCombo",
     beforeRegisterNodeDef(nodeType, nodeData) {
         if (nodeData.name !== nodeName) return;
 
-        const { onConnectionsChange, configure, onNodeCreated, onPropertyChanged } = nodeType.prototype;
-        const configuring = new WeakSet();
+        const { onConnectionsChange, onNodeCreated, onPropertyChanged } = nodeType.prototype;
+        const configuring = trackNodeConfiguration(nodeType);
         const [type] = nodeData.input.required.value;
-        defaultTitle = nodeData.display_name?.trim() || nodeName;
+        registerSubgraphPortTitle(nodeName, nodeData.display_name?.trim() || nodeName);
 
         function targetConfiguration(graph, link) {
-            if (String(link.target_id) === "-20") return;
-            
-            const target = graph.getNodeById(link.target_id);
-            const input = target?.inputs?.[link.target_slot];
-            if (input?.type !== type) return;
-            
-            const widget = widgetForInput(target, input);
+            const { widget, target } = connectedWidget(graph, link, type) ?? {};
             const values = comboValues(widget);
             if (values === undefined) return;
             return { values, widget, target };
@@ -175,16 +133,7 @@ app.registerExtension({
             const configuration = targetConfiguration(graph, link);
             if (!configuration) return result;
 
-            const { links } = graph;
-            const graphLinks = links instanceof Map ? links.values() : Object.values(links ?? {});
-            // Any remaining widget connection keeps the original configuration,
-            // even if the widget that supplied it has been disconnected.
-            for (const other of graphLinks) {
-                if (String(other.id) === String(link.id) ||
-                    String(other.origin_id) !== String(link.origin_id) ||
-                    other.origin_slot !== slot) continue;
-                if (targetConfiguration(graph, other)) return result;
-            }
+            if (hasOtherWidgetConnection(graph, link, targetConfiguration)) return result;
 
             const { values, widget, target } = configuration;
             const myWidget = applyOptions(this, values, widget, target, true);
@@ -203,22 +152,11 @@ app.registerExtension({
             }
             return result;
         };
-        
-        nodeType.prototype.configure = function (...args) {
-            configuring.add(this);
-            try {
-                return configure?.apply(this, args);
-            } finally {
-                configuring.delete(this);
-            }
-        }
     },
     setup() {
         document.addEventListener("subgraph-converted", (event) => {
             const host = event.detail?.subgraphNode;
             if (!host?.subgraph) return;
-
-            renameConnectedSubgraphPorts(host.subgraph);
 
             walkGraph(host.subgraph, (node, graph) => {
                 const source = node.properties?.sourceWidget;

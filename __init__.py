@@ -3,6 +3,7 @@ from .nodes.configurable_float import ConfigurableFloat
 from .nodes.configurable_float_slider import ConfigurableFloatSlider
 from .nodes.configurable_int import ConfigurableInt
 from .nodes.configurable_int_slider import ConfigurableIntSlider
+from .nodes.configurable_seed import ConfigurableSeed
 
 NODE_CLASS_MAPPINGS = {
     "Vizzie_ConfigurableCombo": ConfigurableCombo,
@@ -10,6 +11,7 @@ NODE_CLASS_MAPPINGS = {
     "Vizzie_ConfigurableIntSlider": ConfigurableIntSlider,
     "Vizzie_ConfigurableFloat": ConfigurableFloat,
     "Vizzie_ConfigurableFloatSlider": ConfigurableFloatSlider,
+    "Vizzie_ConfigurableSeed": ConfigurableSeed,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -18,6 +20,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "Vizzie_ConfigurableIntSlider": "Configurable Int Slider",
     "Vizzie_ConfigurableFloat": "Configurable Float",
     "Vizzie_ConfigurableFloatSlider": "Configurable Float Slider",
+    "Vizzie_ConfigurableSeed": "Configurable Seed",
 }
 
 WEB_DIRECTORY = "./web"

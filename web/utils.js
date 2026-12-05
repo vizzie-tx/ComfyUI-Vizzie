@@ -1,8 +1,5 @@
 import { app } from "../../scripts/app.js";
 
-const promotedWidgetHooks = new WeakMap();
-const hookedPromotedWidgets = new WeakSet();
-
 export function isSubgraphIO(slot) {
   return slot != null && Array.isArray(slot.linkIds) && 'parent' in slot
 }
@@ -69,62 +66,38 @@ export function subgraphWidgetForWidget(node, w) {
     return null;
 }
 
-export function synchronizeWidget(widget, { min, max, step }, snapValue) {
-    Object.assign(widget.options, {
-        min,
-        max,
-        // Legacy LiteGraph divides its step option by 10.
-        step: step * 10,
-        step2: step,
-    });
-    const value = widget.value;
-    const snapped = snapValue(value, { min, max, step });
-    if (Number.isFinite(snapped) && snapped !== value) widget.value = snapped;
+export function connectedWidget(graph, link, type) {
+    if (String(link.target_id) === "-20") return;
+
+    const target = graph.getNodeById(link.target_id);
+    const input = target?.inputs?.[link.target_slot];
+    if (input?.type !== type) return;
+
+    const widget = widgetForInput(target, input);
+    if (widget) return { target, widget };
 }
 
-export function unhookPromotedWidget(widget) {
-    const hook = promotedWidgetHooks.get(widget);
-    if (!hook) return;
-
-    const { promotedWidget, originalSetter, hadOwnSetter } = hook;
-    if (hadOwnSetter) {
-        promotedWidget.setValue = originalSetter;
-    } else {
-        delete promotedWidget.setValue;
+export function hasOtherWidgetConnection(graph, link, targetConfiguration) {
+    const links = graph.links instanceof Map ? graph.links.values() : Object.values(graph.links ?? {});
+    for (const other of links) {
+        if (String(other.id) === String(link.id) ||
+            String(other.origin_id) !== String(link.origin_id) ||
+            other.origin_slot !== link.origin_slot) continue;
+        if (targetConfiguration(graph, other)) return true;
     }
-    hookedPromotedWidgets.delete(promotedWidget);
-    promotedWidgetHooks.delete(widget);
+    return false;
 }
 
-export function hookPromotedWidget(node, widget, snapValue) {
-    if (!widget) return;
-    const promotedWidget = subgraphWidgetForWidget(node, widget);
-
-    if (promotedWidget && promotedWidget === promotedWidgetHooks.get(widget)?.promotedWidget) {
-        synchronizeWidget(promotedWidget, node.properties, snapValue);
-        return;
-    }
-    unhookPromotedWidget(widget);
-    if (!promotedWidget || hookedPromotedWidgets.has(promotedWidget)) return;
-
-    const originalSetter = promotedWidget.setValue;
-    const hadOwnSetter = Object.hasOwn(promotedWidget, "setValue");
-    promotedWidget.setValue = function (value, ...args) {
-        const snapped = snapValue(value, node.properties);
-        if (snapped !== promotedWidget.value) promotedWidget.value = snapped;
-        return originalSetter?.call(promotedWidget, snapped, ...args);
+export function trackNodeConfiguration(nodeType) {
+    const { configure } = nodeType.prototype;
+    const configuring = new WeakSet();
+    nodeType.prototype.configure = function (...args) {
+        configuring.add(this);
+        try {
+            return configure?.apply(this, args);
+        } finally {
+            configuring.delete(this);
+        }
     };
-    promotedWidgetHooks.set(widget, { promotedWidget, originalSetter, hadOwnSetter });
-    hookedPromotedWidgets.add(promotedWidget);
-    synchronizeWidget(promotedWidget, node.properties, snapValue);
-}
-
-export function applyProperties(node, snapValue) {
-    const widget = node.widgets?.find((widget) => widget.name === "value");
-    if (!widget) return;
-
-    synchronizeWidget(widget, node.properties, snapValue);
-    const promotedWidget = promotedWidgetHooks.get(widget)?.promotedWidget;
-    if (promotedWidget) synchronizeWidget(promotedWidget, node.properties, snapValue);
-    node.setDirtyCanvas?.(true);
+    return configuring;
 }

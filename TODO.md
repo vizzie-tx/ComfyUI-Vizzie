@@ -1,6 +1,6 @@
 # ComfyUI-Vizzie roadmap
 
-## 1. Configurable Combo (first cut complete)
+## 1. Configurable Combo (complete)
 
 - [x] Use a native `COMBO` connection and pass through the exact selected value.
 - [x] Keep the first widget's configuration while any compatible target remains connected. Reconfigure on the next compatible connection after the last target disconnects.
@@ -8,8 +8,12 @@
 - [x] Save `includeSubstrings` and `excludeSubstrings` and apply pipe-separated, case-insensitive substring filters in include-then-exclude order.
 - [x] Preserve a selection that still matches. Clear a selection removed by filtering and show `(no match for filters)` when the menu is empty.
 - [x] Apply the filtered choices to the promoted dropdown on the parent subgraph node.
-- [ ] Verify copy/paste and confirm the exact queued value in a live workflow with a promoted dropdown.
-- [ ] Consider friendly labels and a configurable separator if real option names contain literal pipes.
+- [x] Use the combo's custom title for subgraph ports while preserving existing custom port labels.
+- [x] Verify Configurable Combo in a live ComfyUI environment.
+
+Current support covers saved workflow reload and subgraph promotion.
+Copy/paste, friendly option labels, and configurable filter separators
+are deferred until a use case arises.
 
 ## 2. Seed Control
 
