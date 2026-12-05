@@ -15,37 +15,23 @@ Current support covers saved workflow reload and subgraph promotion.
 Copy/paste, friendly option labels, and configurable filter separators
 are deferred until a use case arises.
 
-## 2. Seed Control
+## 2. Configurable Seed (complete)
 
 - [x] Provide an editable seed, a control mode, and a single `INT` output for a sampler's seed input. Save `next_seed` and `last_seed` with the workflow.
 - [x] Display and edit `next_seed` in the four ordinary modes. Show `last_seed` read-only in **Use Last** and enable that mode after the first emitted seed.
 - [x] Verify save/reload, promoted seed and mode edits, and independent state in cloned subgraphs.
-- [x] Use the submitted mode when handling an execution result and preserve seed edits made after submission.
+- [x] Use the submitted mode to reserve a seed at queue acceptance and preserve newer manual edits.
 - [x] Verify that repeated advancing submissions emit separate results and that repeated Fixed submissions can use the cache in live ComfyUI.
-- [x] Verify submitted mode, manual edits during execution, and the advancing-seed queue limit from the ComfyUI browser.
-- [x] Verify that canceling before the seed runs leaves state unchanged and interrupting after it emits preserves the update.
-- [x] Verify that a two-run batch queues one run and shows an informational toast for the skipped run.
+- [x] Verify submitted mode and manual seed edits during execution from the ComfyUI browser.
+- [x] Verify in the browser that a batch of four reserves four seeds. Removing jobs 2 and 4 while job 1 ran preserved their reservations, and jobs 1 and 3 emitted the expected seeds. The final state was `next_seed = 15` and `last_seed = 13`.
+- [x] Cover out-of-order and duplicate seed emissions in the frontend tests.
 - [x] Verify that a downstream execution error preserves the emitted seed as `last_seed` and the incremented `next_seed`.
-- [ ] Verify each mode at seed zero and the supported bounds. Compare the seed range and stepping with KSampler.
-- [ ] Consider an explicit **Edit last seed** action later. It would copy `last_seed` into `next_seed` and switch to Fixed so users can edit it.
+- [x] Verify Fixed, Increment, Decrement, Use Last, and Use Nonrandom Value in the browser, including boundary behavior and adoption of KSampler's zero lower bound.
+- [x] Test Randomize batch reservations against a connected widget's inherited bounds and step.
 
-| Mode | Seed emitted | State after execution |
-| --- | --- | --- |
-| Fixed | `next_seed` | Record the emitted seed as `last_seed` and keep the pending seed. |
-| Randomize after generate | `next_seed` | Record the emitted seed and choose a new pending seed. |
-| Increment after generate | `next_seed` | Record the emitted seed and increment the pending seed. |
-| Decrement after generate | `next_seed` | Record the emitted seed and decrement the pending seed. |
-| Use Last | `last_seed` | Keep both values. |
-| Use Nonrandom Value | `42` | Record the emitted seed as `last_seed` and keep the pending seed. |
-
-If Increment emits `42`, the pending seed becomes `43`. Use Last repeats `42`, and switching back to Increment resumes at `43`.
-
-KSampler updates its seed through frontend queue hooks. Configurable Seed
-updates saved workflow state when the browser receives the seed node's
-execution result. A cancellation before the node emits leaves seed state
-unchanged. An advancing seed queues one run at a time. A batch request queues
-one run and shows an informational notice. Queue the next run after the seed
-emits or the first job is canceled.
+Randomize has automated batch coverage. The other five modes were verified
+in the browser. See the [Configurable Seed guide](README.md#configurable-seed)
+for mode and queue behavior.
 
 ## 3. JSON Presets
 

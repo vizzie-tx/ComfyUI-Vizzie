@@ -2,7 +2,7 @@ import { app } from "../../scripts/app.js";
 import { registerSubgraphPortTitle, renameConnectedSubgraphPorts, renameSubgraphPort } from "./subgraph_ports.js";
 import { setNumericWidgetOptions } from "./numeric_widgets.js";
 import { hookedPromotedWidget, hookPromotedWidget } from "./promoted_widgets.js";
-import { installSeedExecution, recordPendingSeedEdit, registerSeedResultHandler } from "./seed_execution.js";
+import { installSeedExecution, recordPendingSeedEdit, registerSeedHandlers } from "./seed_execution.js";
 import { connectedWidget, getSubgraphNode, hasOtherWidgetConnection, trackNodeConfiguration, walkGraph } from "./utils.js";
 
 const nodeName = "Vizzie_ConfigurableSeed";
@@ -163,9 +163,8 @@ app.registerExtension({
             const result = onNodeCreated?.apply(this, arguments);
             const node = this;
             refreshPromotion.set(node, connectPromotedWidgets);
-            registerSeedResultHandler(node, (seed, mode, canAdvance) => {
-                node.properties.last_seed = seed;
-                if (canAdvance) {
+            registerSeedHandlers(node, {
+                advance(seed, mode) {
                     const grid = node.properties.seedGrid;
                     const step = grid?.step ?? 1;
                     let next;
@@ -180,14 +179,15 @@ app.registerExtension({
                             next = newRandomSeed(grid);
                             break;
                     }
-                    if (next !== undefined) {
-                        node.properties.next_seed = snapSeed(next, grid ?? bounds);
-                        recordPendingSeedEdit(node);
-                    }
-                }
-                updateDisplayedValue(node);
+                    if (next !== undefined) node.properties.next_seed = snapSeed(next, grid ?? bounds);
+                    updateDisplayedValue(node);
+                },
+                emitted(seed) {
+                    node.properties.last_seed = seed;
+                    updateDisplayedValue(node);
+                },
             });
-            
+
             const seedWidget = node.widgets?.find((w) => w.name == "seed");
             const modeWidget = node.widgets?.find((w) => w.name == "control mode");
         
