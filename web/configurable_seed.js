@@ -2,6 +2,7 @@ import { app } from "../../scripts/app.js";
 import { registerSubgraphPortTitle, renameConnectedSubgraphPorts, renameSubgraphPort } from "./subgraph_ports.js";
 import { setNumericWidgetOptions } from "./numeric_widgets.js";
 import { hookedPromotedWidget, hookPromotedWidget } from "./promoted_widgets.js";
+import { installSeedExecution, recordPendingSeedEdit, registerSeedResultHandler } from "./seed_execution.js";
 import { connectedWidget, getSubgraphNode, hasOtherWidgetConnection, trackNodeConfiguration, walkGraph } from "./utils.js";
 
 const nodeName = "Vizzie_ConfigurableSeed";
@@ -23,10 +24,11 @@ function newRandomSeed(grid) {
 
 app.registerExtension({
     name: "Vizzie.ConfigurableSeed",
+    setup: installSeedExecution,
     beforeRegisterNodeDef(nodeType, nodeData) {
         if (nodeData.name != nodeName) return;
 
-        const { onNodeCreated, onConfigure, onExecuted, onConnectionsChange } = nodeType.prototype;
+        const { onNodeCreated, onConfigure, onConnectionsChange } = nodeType.prototype;
         const [type, bounds] = nodeData.input.required.seed;
         const defaultTitle = nodeData.display_name?.trim() || nodeName;
         registerSubgraphPortTitle(nodeName, defaultTitle);
@@ -109,6 +111,7 @@ app.registerExtension({
             hookPromotedWidget(node, seed, (value, forward) => {
                 if (!seed.options.read_only && Number.isSafeInteger(value)) {
                     node.properties.next_seed = snapSeed(value, node.properties.seedGrid ?? bounds);
+                    recordPendingSeedEdit(node);
                     value = node.properties.next_seed;
                 } else {
                     value = seed.value;
@@ -138,6 +141,7 @@ app.registerExtension({
             const { grid, widget } = configuration;
             this.properties.seedGrid = grid;
             this.properties.next_seed = snapSeed(widget.value, grid);
+            recordPendingSeedEdit(this);
             const title = widget.name?.trim();
             if (title) {
                 this.title = title;
@@ -147,42 +151,10 @@ app.registerExtension({
             return result;
         };
 
-        nodeType.prototype.onExecuted = function (output) {
-            const result =  onExecuted?.apply(this, arguments);
-
-            const seed = output?.seed?.[0];
-            const grid = this.properties.seedGrid;
-            if (seed !== undefined) {
-                this.properties.last_seed = seed;
-
-                const modeWidget = this.widgets?.find((w) => w.name == "control mode");
-
-                switch(modeWidget?.value) {
-                case "increment after generate":
-                    this.properties.next_seed += grid?.step ?? 1;
-                    break;
-                case "decrement after generate":
-                    this.properties.next_seed -= grid?.step ?? 1;
-                    break;
-                case "randomize after generate":
-                    this.properties.next_seed = newRandomSeed(grid);
-                    break;
-                case "fixed":
-                case useLastMode:
-                case "use nonrandom value":
-                    break;
-                }
-            }
-
-            this.properties.next_seed = snapSeed(this.properties.next_seed, grid ?? bounds);
-            
-            updateDisplayedValue(this);
-            return result;
-        };
-
         nodeType.prototype.onConfigure = function(...args) {
             const result = onConfigure?.apply(this, arguments);
 
+            recordPendingSeedEdit(this);
             updateDisplayedValue(this);
             return result;
         };
@@ -191,6 +163,30 @@ app.registerExtension({
             const result = onNodeCreated?.apply(this, arguments);
             const node = this;
             refreshPromotion.set(node, connectPromotedWidgets);
+            registerSeedResultHandler(node, (seed, mode, canAdvance) => {
+                node.properties.last_seed = seed;
+                if (canAdvance) {
+                    const grid = node.properties.seedGrid;
+                    const step = grid?.step ?? 1;
+                    let next;
+                    switch (mode) {
+                        case "increment after generate":
+                            next = seed + step;
+                            break;
+                        case "decrement after generate":
+                            next = seed - step;
+                            break;
+                        case "randomize after generate":
+                            next = newRandomSeed(grid);
+                            break;
+                    }
+                    if (next !== undefined) {
+                        node.properties.next_seed = snapSeed(next, grid ?? bounds);
+                        recordPendingSeedEdit(node);
+                    }
+                }
+                updateDisplayedValue(node);
+            });
             
             const seedWidget = node.widgets?.find((w) => w.name == "seed");
             const modeWidget = node.widgets?.find((w) => w.name == "control mode");
@@ -208,6 +204,7 @@ app.registerExtension({
                     }
 
                     node.properties.next_seed = snapSeed(value, node.properties.seedGrid ?? bounds);
+                    recordPendingSeedEdit(node);
                     const result = originalCallback?.call(this, node.properties.next_seed, ...args);
                     updateDisplayedValue(node);
                     return result;

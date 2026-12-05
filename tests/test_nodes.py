@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import math
 import sys
 import unittest
 from pathlib import Path
@@ -62,3 +63,18 @@ class NodeTests(unittest.TestCase):
         for filename in ("configurable_int.js", "configurable_float.js"):
             with self.subTest(filename=filename):
                 self.assertTrue((web / filename).is_file())
+
+    def test_seed_execution_reports_the_submitted_token(self):
+        node = self.extension.NODE_CLASS_MAPPINGS["Vizzie_ConfigurableSeed"]
+        prompt = {
+            "1:2": {"_meta": {"vizzie_seed_execution": "submitted-seed"}},
+            "1:3": {"_meta": {"vizzie_seed_execution": "different-seed"}},
+        }
+        self.assertEqual(
+            node().execute(0, prompt=prompt, unique_id="1:2", **{"control mode": "fixed"}),
+            {"ui": {"seed": [0], "execution_token": ["submitted-seed"], "control_mode": ["fixed"]}, "result": (0,)},
+        )
+        self.assertEqual(node().execute(42), {"ui": {"seed": [42]}, "result": (42,)})
+        for mode in ("increment after generate", "decrement after generate", "randomize after generate"):
+            self.assertTrue(math.isnan(node.IS_CHANGED(**{"control mode": mode})))
+        self.assertIsNone(node.IS_CHANGED(**{"control mode": "fixed"}))

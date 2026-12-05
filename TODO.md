@@ -17,12 +17,16 @@ are deferred until a use case arises.
 
 ## 2. Seed Control
 
-- [ ] Compare against KSampler's built-in seed widget first. Reproduce Fixed, Randomize, Increment, and Decrement with single and batch queues, and check bounds and what happens when a queued job is canceled before execution. Use the built-in behavior as the baseline for the controls and document timing differences from the Python execution model.
-- [ ] Provide an editable seed, a control mode, and a single `INT` output for a sampler's seed input. Track `next_seed` as the pending seed and `last_seed` as the most recent seed emitted by this node.
-- [ ] Implement the state transitions in Python when the seed node executes. Advance the state at that point, regardless of whether the rest of the queued workflow succeeds, fails, or is canceled.
-- [ ] Display and edit `next_seed` in the four ordinary modes. In **Use Last**, display `last_seed` in a read-only field. Disable that mode until a seed has been emitted. Switching out of it restores the pending seed and makes the field editable again.
-- [ ] Verify how execution state reaches the displayed widget and survives save/reload. Test that separate node instances keep independent state and that rapid queues, batch queues, and execution caching allow each intended advance exactly once.
-- [ ] Test all five modes, seed zero, increments and decrements at the supported seed bounds, and failures after the seed node has emitted a value. Match the standard seed control's bounds and boundary behavior.
+- [x] Provide an editable seed, a control mode, and a single `INT` output for a sampler's seed input. Save `next_seed` and `last_seed` with the workflow.
+- [x] Display and edit `next_seed` in the four ordinary modes. Show `last_seed` read-only in **Use Last** and enable that mode after the first emitted seed.
+- [x] Verify save/reload, promoted seed and mode edits, and independent state in cloned subgraphs.
+- [x] Use the submitted mode when handling an execution result and preserve seed edits made after submission.
+- [x] Verify that repeated advancing submissions emit separate results and that repeated Fixed submissions can use the cache in live ComfyUI.
+- [x] Verify submitted mode, manual edits during execution, and the advancing-seed queue limit from the ComfyUI browser.
+- [x] Verify that canceling before the seed runs leaves state unchanged and interrupting after it emits preserves the update.
+- [x] Verify that a two-run batch queues one run and shows an informational toast for the skipped run.
+- [x] Verify that a downstream execution error preserves the emitted seed as `last_seed` and the incremented `next_seed`.
+- [ ] Verify each mode at seed zero and the supported bounds. Compare the seed range and stepping with KSampler.
 - [ ] Consider an explicit **Edit last seed** action later. It would copy `last_seed` into `next_seed` and switch to Fixed so users can edit it.
 
 | Mode | Seed emitted | State after execution |
@@ -32,10 +36,16 @@ are deferred until a use case arises.
 | Increment after generate | `next_seed` | Record the emitted seed and increment the pending seed. |
 | Decrement after generate | `next_seed` | Record the emitted seed and decrement the pending seed. |
 | Use Last | `last_seed` | Keep both values. |
+| Use Nonrandom Value | `42` | Record the emitted seed as `last_seed` and keep the pending seed. |
 
 If Increment emits `42`, the pending seed becomes `43`. Use Last repeats `42`, and switching back to Increment resumes at `43`.
 
-KSampler declares a seed input with `control_after_generate` and consumes the submitted seed during sampling. ComfyUI's frontend updates the widget through queue hooks, with timing controlled by a setting. The proposed node advances its state when Python executes, so a job canceled before the node runs is an important comparison case. [KSampler implementation](https://github.com/Comfy-Org/ComfyUI/blob/master/nodes.py#L1453-L1478) · [Frontend queue hooks](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/core/graph/widgets/valueControlWidgets.ts#L142-L175)
+KSampler updates its seed through frontend queue hooks. Configurable Seed
+updates saved workflow state when the browser receives the seed node's
+execution result. A cancellation before the node emits leaves seed state
+unchanged. An advancing seed queues one run at a time. A batch request queues
+one run and shows an informational notice. Queue the next run after the seed
+emits or the first job is canceled.
 
 ## 3. JSON Presets
 
