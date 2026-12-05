@@ -4,6 +4,7 @@ import { getSubgraphNode, subgraphWidgetForWidget, walkGraph, widgetForInput } f
 const nodeName = "Vizzie_ConfigurableCombo";
 const filterProperties = ["includeSubstrings", "excludeSubstrings"];
 const noMatch = "(no match for filters)";
+let defaultTitle = nodeName;
 
 function comboValues(widget) {
     const values = widget?.options?.values;
@@ -87,10 +88,10 @@ function restoreOptions(node, graph) {
     }
 }
 
-function renameSubgraphPort(node, defaultTitle, side, link) {
+function renameSubgraphPort(node, side, link) {
     const { LiteGraph } = window;
     const title = node.title?.trim();
-    if (!title || title === defaultTitle || title === node.constructor.title?.trim()) return;
+    if (!title || title === defaultTitle || title === nodeName || title === node.constructor.title?.trim()) return;
 
     const graph = node.graph;
     if (side === LiteGraph.INPUT && String(link.origin_id) === "-10") {
@@ -106,7 +107,7 @@ function renameSubgraphPort(node, defaultTitle, side, link) {
     }
 }
 
-function renameConnectedSubgraphPorts(graph, sourceNode, defaultTitle) {
+function renameConnectedSubgraphPorts(graph, sourceNode) {
     const { LiteGraph } = window;
     for (const [ports, side] of [[graph.inputs, LiteGraph.INPUT], [graph.outputs, LiteGraph.OUTPUT]]) {
         for (const port of ports ?? []) {
@@ -115,8 +116,8 @@ function renameConnectedSubgraphPorts(graph, sourceNode, defaultTitle) {
                 if (!link) continue;
 
                 const node = graph.getNodeById(side === LiteGraph.INPUT ? link.target_id : link.origin_id);
-                if (node && (!sourceNode || node === sourceNode) && defaultTitle) {
-                    renameSubgraphPort(node, defaultTitle, side, link);
+                if (node?.comfyClass === nodeName && (!sourceNode || node === sourceNode)) {
+                    renameSubgraphPort(node, side, link);
                 }
             }
         }
@@ -131,7 +132,7 @@ app.registerExtension({
         const { onConnectionsChange, configure, onNodeCreated, onPropertyChanged } = nodeType.prototype;
         const configuring = new WeakSet();
         const [type] = nodeData.input.required.value;
-        const defaultTitle = nodeData.display_name?.trim();
+        defaultTitle = nodeData.display_name?.trim() || nodeName;
 
         function targetConfiguration(graph, link) {
             if (String(link.target_id) === "-20") return;
@@ -145,6 +146,7 @@ app.registerExtension({
             if (values === undefined) return;
             return { values, widget, target };
         }
+
 
         nodeType.prototype.onNodeCreated = function (...args) {
             const result = onNodeCreated?.apply(this, args);
@@ -167,7 +169,7 @@ app.registerExtension({
             const graph = this.graph;
             if (!connect || !link || !graph || configuring.has(this)) return result;
 
-            renameSubgraphPort(this, defaultTitle, side, link);
+            renameSubgraphPort(this, side, link);
             if (side !== window.LiteGraph.OUTPUT) return result;
 
             const configuration = targetConfiguration(graph, link);
@@ -197,7 +199,7 @@ app.registerExtension({
             const title = widget.name?.trim();
             if (title) {
                 this.title = title;
-                renameConnectedSubgraphPorts(graph, this, defaultTitle);
+                renameConnectedSubgraphPorts(graph, this);
             }
             return result;
         };
@@ -216,13 +218,15 @@ app.registerExtension({
             const host = event.detail?.subgraphNode;
             if (!host?.subgraph) return;
 
+            renameConnectedSubgraphPorts(host.subgraph);
+
             walkGraph(host.subgraph, (node, graph) => {
                 const source = node.properties?.sourceWidget;
                 if (node.comfyClass === nodeName && source && graph === host.subgraph &&
                     source.graphId === graphId(host.graph) &&
                     !host.graph.getNodeById(source.nodeId) && graph.getNodeById(source.nodeId)) {
-                    source.graphId = graphId(graph);
-                }
+                        source.graphId = graphId(graph);
+                    }
                 restoreOptions(node, graph);
                 refreshPromotedOptions(node);
             });
