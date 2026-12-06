@@ -6,6 +6,7 @@ const extensions = new Map();
 const events = new EventTarget();
 const jobs = new Map();
 const requests = [];
+const conversionListeners = [];
 const increment = "increment after generate";
 const decrement = "decrement after generate";
 const randomize = "randomize after generate";
@@ -13,6 +14,11 @@ let submit;
 
 globalThis.app = { registerExtension(extension) { extensions.set(extension.name, extension); } };
 globalThis.window = { LiteGraph: { INPUT: 1, OUTPUT: 2 } };
+globalThis.document = {
+    addEventListener(name, listener) {
+        if (name === "subgraph-converted") conversionListeners.push(listener);
+    },
+};
 globalThis.api = {
     addEventListener: (...args) => events.addEventListener(...args),
     async fetchApi(route, options) {
@@ -41,8 +47,10 @@ function moduleUrl(name) {
 await import(moduleUrl("configurable_seed.js"));
 const extension = extensions.get("Vizzie.ConfigurableSeed");
 extension.setup();
+extensions.get("Vizzie.SubgraphPortLabels").setup();
 
 class Seed {
+    comfyClass = "Vizzie_ConfigurableSeed";
     widgets = [
         { name: "seed", value: 0, options: {} },
         { name: "control mode", value: increment, options: {} },
@@ -166,4 +174,22 @@ test("randomize reserves seeds on the connected widget's grid", async (context) 
     assert.equal(node.properties.next_seed, 8);
     assert.equal(node.properties.last_seed, lastSeed);
     assert.equal(draws.length, 0);
+});
+
+test("subgraph conversion labels the mode input and respects custom labels", () => {
+    const inner = new Seed();
+    inner.title = "noise_seed";
+    inner.inputs = [{ name: "seed" }, { name: "control mode" }];
+    const graph = inner.graph = {
+        nodes: [inner],
+        inputs: [{ name: "seed", linkIds: [1] }, { name: "seed", label: "Custom mode", linkIds: [2] }],
+        getLink: (id) => ({ origin_id: -10, origin_slot: id - 1, target_id: 1, target_slot: 1 }),
+        getNodeById: () => inner,
+        renameInput(port, title) { port.name = title; },
+    };
+    const event = { detail: { subgraphNode: { subgraph: graph } } };
+    for (const listener of conversionListeners) listener(event);
+    assert.equal(graph.inputs[0].name, "control mode");
+    assert.equal(graph.inputs[1].label, "Custom mode");
+    assert.equal(graph.inputs[1].name, "seed");
 });

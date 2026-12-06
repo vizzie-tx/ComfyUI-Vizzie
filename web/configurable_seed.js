@@ -7,6 +7,7 @@ import { connectedWidget, getSubgraphNode, hasOtherWidgetConnection, trackNodeCo
 
 const nodeName = "Vizzie_ConfigurableSeed";
 const useLastMode = "use last";
+const controlModeName = "control mode";
 const refreshPromotion = new WeakMap();
 
 function newRandomSeed(grid) {
@@ -31,8 +32,8 @@ app.registerExtension({
         const { onNodeCreated, onConfigure, onConnectionsChange } = nodeType.prototype;
         const [type, bounds] = nodeData.input.required.seed;
         const defaultTitle = nodeData.display_name?.trim() || nodeName;
-        registerSubgraphPortTitle(nodeName, defaultTitle);
-        const modes = nodeData.input.required["control mode"][1].options;
+        registerSubgraphPortTitle(nodeName, defaultTitle, new Map([[controlModeName, controlModeName]]));
+        const modes = nodeData.input.required[controlModeName][1].options;
         const modesBeforeExecution = modes.filter((mode) => mode !== useLastMode);
         const configuring = trackNodeConfiguration(nodeType);
 
@@ -59,7 +60,7 @@ app.registerExtension({
 
         function updateDisplayedValue(node) {
             const seedWidget = node.widgets?.find(w => w.name === "seed");
-            const modeWidget = node.widgets?.find(w => w.name === "control mode");
+            const modeWidget = node.widgets?.find(w => w.name === controlModeName);
 
             if (!seedWidget || !modeWidget) return;
 
@@ -97,7 +98,7 @@ app.registerExtension({
 
         function connectPromotedWidgets(node) {
             const seed = node.widgets?.find((widget) => widget.name === "seed");
-            const mode = node.widgets?.find((widget) => widget.name === "control mode");
+            const mode = node.widgets?.find((widget) => widget.name === controlModeName);
             if (!seed || !mode) return;
 
             const promotedMode = hookPromotedWidget(node, mode, (value, forward) => {
@@ -189,7 +190,7 @@ app.registerExtension({
             });
 
             const seedWidget = node.widgets?.find((w) => w.name == "seed");
-            const modeWidget = node.widgets?.find((w) => w.name == "control mode");
+            const modeWidget = node.widgets?.find((w) => w.name === controlModeName);
         
             if (seedWidget) {
                 node.properties ??= {};
