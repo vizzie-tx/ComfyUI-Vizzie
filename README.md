@@ -49,6 +49,8 @@ Additional connections keep the current title and settings while
 a compatible target remains connected. Reopening a workflow restores
 its saved settings.
 
+On both Float nodes, set `precision` to an integer from 0 to 100 to choose how many decimal places to display. This setting leaves the snapping grid unchanged. Clearing it, changing `min` or `step`, or copying settings from a connection restores automatic precision.
+
 The widget snaps to the nearest value on the grid `min + n × step`, where `n` is a nonnegative integer. Halfway values round to the higher step. When `max` falls between steps, the highest selectable value is the last step below `max`. Clear a property to restore its default, provided the resulting settings are valid.
 
 | Example | Node | `min` | `max` | `step` | Result |

@@ -1,5 +1,5 @@
 import { app } from "../../scripts/app.js";
-import { synchronizeWidget } from "./numeric_widgets.js";
+import { automaticPrecision, synchronizeWidget } from "./numeric_widgets.js";
 import { hookedPromotedWidget, hookPromotedWidget, unhookPromotedWidget } from "./promoted_widgets.js";
 import { registerSubgraphPortTitle, renameConnectedSubgraphPorts, renameSubgraphPort } from "./subgraph_ports.js";
 import { connectedWidget, hasOtherWidgetConnection, trackNodeConfiguration, walkGraph } from "./utils.js";
@@ -27,8 +27,19 @@ function applyProperties(node, snapValue) {
     node.setDirtyCanvas?.(true);
 }
 
-function installNumericProperties(nodeType, defaults, snapValue, hasValidGrid) {
+function installNumericProperties(nodeType, type, defaults, snapValue, hasValidGrid) {
     const { onNodeCreated, onPropertyChanged, onConfigure } = nodeType.prototype;
+
+    const isFloat = type === "FLOAT";
+
+    function precisionValue(node, value) {
+        const precision = propertyValue("precision", value);
+        if (precision === undefined) {
+            const widget = node.widgets?.find((widget) => widget.name === "value");
+            return automaticPrecision(widget, node.properties);
+        }
+        return Number.isInteger(precision) && precision >= 0 && precision <= 100 ? precision : null;
+    }
 
     function propertyValue(name, value) {
         if (value == null || (typeof value === "string" && value.trim() === "")) {
@@ -49,6 +60,7 @@ function installNumericProperties(nodeType, defaults, snapValue, hasValidGrid) {
         }
         const widget = this.widgets?.find((widget) => widget.name === "value");
         if (widget) {
+            if (isFloat) this.addProperty("precision", automaticPrecision(widget, this.properties), "string");
             const { callback } = widget;
             const node = this;
             widget.callback = function (value, ...args) {
@@ -64,12 +76,23 @@ function installNumericProperties(nodeType, defaults, snapValue, hasValidGrid) {
     nodeType.prototype.onPropertyChanged = function (name, value, previous) {
         const result = onPropertyChanged?.call(this, name, value, previous);
         // Workflow loading restores properties individually before onConfigure.
-        if (result === false || previous === undefined || !propertyNames.includes(name)) {
+        if (result === false || previous === undefined) {
             return result;
         }
+        if (isFloat && name === "precision") {
+            const precision = precisionValue(this, value);
+            if (precision === null) return false;
+            this.properties.precision = precision;
+            applyProperties(this, snapValue);
+            return result;
+        }
+        if (!propertyNames.includes(name)) return result;
         const nextValue = propertyValue(name, value);
         if (!isValid({ ...this.properties, [name]: nextValue })) return false;
         this.properties[name] = nextValue;
+        if (isFloat && name !== "max" && nextValue !== previous) {
+            this.properties.precision = precisionValue(this);
+        }
         applyProperties(this, snapValue);
         return result;
     };
@@ -83,6 +106,11 @@ function installNumericProperties(nodeType, defaults, snapValue, hasValidGrid) {
             for (const name of propertyNames) {
                 this.properties[name] = defaults[name];
             }
+        }
+        if (isFloat) {
+            // Older workflows can inherit the creation default when LiteGraph merges properties.
+            const saved = args[0]?.properties ?? this.properties;
+            this.properties.precision = precisionValue(this, saved.precision) ?? precisionValue(this);
         }
         applyProperties(this, snapValue);
         return result;
@@ -136,6 +164,9 @@ function installNumericConnections(nodeType, type, snapValue, isValid) {
         }
 
         Object.assign(this.properties, constraints);
+        if (type === "FLOAT" && myWidget) {
+            this.properties.precision = automaticPrecision(myWidget, constraints);
+        }
         const title = widget.name?.trim();
         if (title) {
             this.title = title;
@@ -157,7 +188,7 @@ export function registerNumericNodes(extensionNames, snapValue, hasValidGrid) {
                 const [type, defaults] = nodeData.input.required.value;
                 const defaultTitle = nodeData.display_name?.trim();
                 registerSubgraphPortTitle(nodeName, defaultTitle);
-                const isValid = installNumericProperties(nodeType, defaults, snapValue, hasValidGrid);
+                const isValid = installNumericProperties(nodeType, type, defaults, snapValue, hasValidGrid);
                 installNumericConnections(nodeType, type, snapValue, isValid);
             },
             async afterConfigureGraph() {

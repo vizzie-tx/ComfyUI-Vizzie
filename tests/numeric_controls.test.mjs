@@ -26,7 +26,16 @@ globalThis.window = { LiteGraph: { INPUT: 1, OUTPUT: 2 } };
 function createNode(suffix, type, defaults) {
     class NumericNode {
         properties = {};
-        widgets = [{ name: "value", options: {}, value: 0 }];
+        widgets = [{
+            name: "value",
+            options: type === "FLOAT" ? { precision: 1, round: 0.1 } : {},
+            value: 0,
+            // Model Comfy's onFloatValueChange, which writes back after snapping.
+            callback(value) {
+                const { round, precision } = this.options;
+                this.value = round ? Number((Math.round(value / round) * round).toFixed(precision)) : value;
+            },
+        }];
 
         addProperty(name, value) {
             this.properties[name] = value;
@@ -112,3 +121,74 @@ test("the first connection copies zero and reloading preserves the saved value",
     assert.equal(widget.value, 14);
     assert.deepEqual(node.properties, { min: 2, max: 30, step: 4 });
 });
+
+for (const suffix of ["Float", "FloatSlider"]) {
+    test(suffix + " keeps denoise hundredths on connection and reload", () => {
+        const node = createNode(suffix, "FLOAT", floatDefaults);
+        const [widget] = node.widgets;
+        Object.assign(widget.options, { precision: 1, round: 0.1 });
+        const target = {
+            inputs: [{ name: "denoise", type: "FLOAT" }],
+            widgets: [{ name: "denoise", value: 0.25, options: { min: -10000, max: 10000, step2: 0.01 } }],
+        };
+        const link = { id: 1, origin_id: 1, target_id: 2, target_slot: 0 };
+        node.graph = { getNodeById: (id) => (id === 2 ? target : undefined), links: { 1: link } };
+        node.onConnectionsChange(window.LiteGraph.OUTPUT, 0, true, link);
+        assert.equal(node.properties.precision, 2);
+        assert.equal(widget.options.precision, 2);
+        assert.equal(widget.options.round, undefined);
+        assert.equal(widget.value, 0.25);
+
+        node.configure(() => {
+            widget.options = { precision: 1, round: undefined };
+            node.properties = { min: 0, max: 1, step: 0.05 };
+        });
+        assert.equal(node.properties.precision, 2);
+        assert.equal(widget.options.precision, 2);
+        assert.equal(widget.options.round, undefined);
+        assert.equal(widget.value, 0.25);
+        node.onPropertyChanged("step", 1e-5, 0.05);
+        assert.equal(widget.options.precision, 5);
+        node.onPropertyChanged("step", 0.1, 1e-5);
+        assert.equal(widget.options.precision, 1);
+    });
+}
+
+for (const suffix of ["Float", "FloatSlider"]) {
+    test(suffix + " retains hundredths when displaying tenths", () => {
+        const node = createNode(suffix, "FLOAT", floatDefaults);
+        const [widget] = node.widgets;
+        node.onPropertyChanged("step", 0.01, 0.1);
+        node.onPropertyChanged("precision", 1, 2);
+        assert.equal(widget.options.precision, 1);
+        widget.callback(0.25);
+        assert.equal(widget.value, 0.25);
+        widget.callback(widget.value + widget.options.step2);
+        assert.equal(widget.value, 0.26);
+        widget.callback(widget.value - widget.options.step2);
+        assert.equal(widget.value, 0.25);
+    });
+
+    test(suffix + " saves display precision independently of snapping", () => {
+        const node = createNode(suffix, "FLOAT", floatDefaults);
+        const [widget] = node.widgets;
+        widget.options.round = 0.1;
+        node.onPropertyChanged("step", 0.01, 0.1);
+        widget.callback(0.25);
+        node.onPropertyChanged("precision", "0", 2);
+        assert.equal(node.properties.precision, 0);
+        assert.equal(widget.options.precision, 0);
+        assert.equal(widget.options.round, undefined);
+        assert.equal(widget.value, 0.25);
+        for (const invalid of [-1, 101, 1.5, "bad"]) {
+            assert.equal(node.onPropertyChanged("precision", invalid, 0), false);
+        }
+        node.onPropertyChanged("precision", "4", 0);
+        assert.equal(widget.options.precision, 4);
+        const restored = createNode(suffix, "FLOAT", floatDefaults);
+        restored.configure(() => Object.assign(restored.properties, node.properties));
+        assert.equal(restored.widgets[0].options.precision, 4);
+        restored.onPropertyChanged("precision", "", 4);
+        assert.equal(restored.widgets[0].options.precision, 2);
+    });
+}
