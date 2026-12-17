@@ -1,7 +1,7 @@
 # ComfyUI-Vizzie
 
 ComfyUI-Vizzie adds configurable numeric controls, a filterable dropdown,
-and a sampler seed control.
+a sampler seed control, and named presets for changing several settings at once.
 
 | Node | Output | Default step |
 | --- | --- | --- |
@@ -11,6 +11,7 @@ and a sampler seed control.
 | **Configurable Float Slider** | `FLOAT` | `0.1` |
 | **Configurable Combo** | `COMBO` | — |
 | **Configurable Seed** | `INT` | `1` |
+| [**Configurable Presets**](#configurable-presets) | One per entry in `outputs` | — |
 
 The Slider variants are identical to the numeric versions, other than
 the display mode.
@@ -125,6 +126,45 @@ pending seed, last emitted seed, and control mode.
 
 Note: For technical reasons, Use Nonrandom Value always emits 42.
 
+## Configurable Presets
+
+Add **Configurable Presets** from **utilities → primitive** to drive several
+inputs from one dropdown. With the default configuration, connect `width`
+and `height` to **Empty Latent Image** and `steps` and `cfg` to **KSampler**.
+Select **Portrait** in the `preset` dropdown to set the image size to
+832 × 1216, the step count to 24, and CFG to 5.5.
+
+```json
+{
+  "outputs": ["width", "height", "steps", "cfg"],
+  "settings": {
+    "Draft": [768, 512, 12, 4],
+    "Portrait": [832, 1216, 24, 5.5],
+    "Square": [1024, 1024, 28, 6]
+  }
+}
+```
+
+Edit the JSON in `config`, then **click outside the editor** to apply it.
+The node keeps the selected preset by name. If you remove it, the dropdown
+selects the first remaining preset.
+
+- `outputs` lists unique output names in slot order. Each named row in
+  `settings` needs one value per output in that same order.
+- The node infers each output type across all rows. Whole numbers give
+  `INT`, and any fractional number makes the column `FLOAT`. Strings and
+  booleans give `STRING` and `BOOLEAN`. Mixing these with numbers or each
+  other is invalid, as are nulls, arrays, and objects within a row.
+- To keep CFG as a float even when every value is a whole number, replace
+  `"cfg"` in `outputs` with `{"name": "cfg", "type": "FLOAT"}`. Omit
+  `type` or use `"*"` to infer it. Connections never set the output types.
+
+If validation fails, the editor keeps your draft and displays a diagnostic.
+If an edit would rename, remove, reorder, or change the type of a connected
+output, the node lists the affected outputs. Disconnect those links to
+apply the pending edit automatically. Until an edit applies, queueing and
+saving use the last valid configuration.
+
 ## Subgraphs
 
 Numeric controls and Configurable Combo support promoting the `value`
@@ -138,7 +178,12 @@ control mode, and cloned subgraphs keep independent seed state. See the [ComfyUI
 guide](https://docs.comfy.org/interface/features/subgraph) for help
 working with subgraphs.
 
-A configurable node's custom title labels its subgraph ports, whether
+For **Configurable Presets**, promote `preset` to let users switch settings
+from the parent node. The dropdown follows changes to the inner preset
+list. You can also promote `config` to edit the JSON there. Subgraph
+output ports use the individual output names.
+
+For the other nodes, a custom title labels its subgraph ports, whether
 the title is set manually before connecting or adopted from a widget
 during autoconfiguration. This also applies when converting
 already-connected nodes into a subgraph. Existing custom port labels
