@@ -132,3 +132,67 @@ test("a promoted JSON editor commits the shared widget value on blur", () => {
     promoted.element.dispatchEvent(new Event("blur"));
     assert.equal(node.widgets[0].value, "Large");
 });
+
+test("retry only the submitted change after the final conflict clears", async () => {
+    const node = new Presets();
+    const config = node.widgets[1];
+    const submitted = JSON.stringify({outputs: ["width"], settings: {Wide: [1.5]}});
+    const draft = JSON.stringify({outputs: ["title"], settings: {New: ["draft"]}});
+    let warnings = 0;
+    app.extensionManager = {toast: {add() { warnings++; }}};
+    node.outputs[0].links = [1, 2];
+    config.value = submitted;
+    config.element.dispatchEvent(new Event("blur"));
+    config.value = draft;
+    for (const remaining of [[2], []]) {
+        node.onConnectionsChange(2, 0, false);
+        node.outputs[0].links = remaining;
+        await Promise.resolve();
+        assert.equal(config.serializeValue(), remaining.length ? initial : submitted);
+    }
+    assert.equal(warnings, 1);
+    assert.equal(node.outputs[0].type, "FLOAT");
+    assert.equal(config.value, draft);
+    assert.equal(node.widgets[0].value, "Wide");
+});
+
+test("reverting or submitting invalid JSON cancels a pending change", async () => {
+    app.extensionManager = {toast: {add() {}}};
+    for (const replacement of [initial, "{"]) {
+        const node = new Presets();
+        const config = node.widgets[1];
+        node.outputs[0].links = [1];
+        config.value = JSON.stringify({outputs: ["height"], settings: {A: [20]}});
+        config.element.dispatchEvent(new Event("blur"));
+        node.outputs[0].links = [];
+        node.onConnectionsChange(2, 0, false);
+        config.value = replacement;
+        config.element.dispatchEvent(new Event("blur"));
+        await Promise.resolve();
+        assert.equal(config.serializeValue(), initial);
+        assert.equal(node.outputs[0].name, "width");
+    }
+});
+
+test("blur reports specific parser errors without replacing the active configuration", () => {
+    const node = new Presets();
+    const config = node.widgets[1];
+    const messages = [];
+    app.extensionManager = {toast: {add(message) { messages.push(message.detail); }}};
+    for (const [json, expected] of [
+        ["{", /Invalid JSON/],
+        ["{}", /outputs/],
+        ['{"outputs":["width"]}', /settings/],
+        ['{"outputs":["width","width"]}', /Duplicate.*width/],
+        ['{"outputs":[{"name":"width","type":"BAD"}]}', /width.*BAD/],
+        ['{"outputs":["width"],"settings":{"Large":[]}}', /Large.*0.*1.*width/],
+        ['{"outputs":["width"],"settings":{"Large":[null]}}', /Large.*width.*null/],
+        ['{"outputs":["width"],"settings":{"A":[1],"B":[true]}}', /B.*width.*BOOLEAN.*INT/],
+        ['{"outputs":[{"name":"width","type":"INT"}],"settings":{"A":[1.5]}}', /A.*width.*FLOAT.*INT/],
+    ]) {
+        config.value = json;
+        config.element.dispatchEvent(new Event("blur"));
+        assert.match(messages.shift(), expected);
+        assert.equal(config.serializeValue(), initial);
+    }
+});

@@ -5,127 +5,72 @@ import { subgraphWidgetForWidget, trackNodeConfiguration, walkGraph } from "./ut
 const nodeName = "Vizzie_ConfigurablePresets";
 
 function parseJsonConfig(json) {
-
-    let data = null;
-
+    let data;
     try {
         data = JSON.parse(json);
-    } catch {
-        // TODO: Alert user to error
-        return;
+    } catch (error) {
+        return `Invalid JSON: ${error.message}`;
     }
 
     if (!Array.isArray(data?.outputs) || !data.outputs.length) {
-        // TODO: Alert error
-        return;
+        return '"outputs" must be a nonempty array.';
     }
 
     const outputs = [];
-
-    for (const output of data.outputs) {
-        if (typeof output === "string") {
-            outputs.push({"name": output, "type": "*"});
-        } else if (output != null && typeof output === "object"
-            && !Array.isArray(output)) {
-            outputs.push({...output, type: output.type ?? "*"});
-        } else {
-            // TODO: Report error
-            return;
-        }
-    }
-
-    if (!data.settings || typeof data.settings !== "object"
-        || Array.isArray(data.settings)) {
-            // TODO: Report error
-            return;
-        }
-
     const names = new Set();
-    for (const [i, output] of outputs.entries()) {
-        if (output.name === undefined) output.name = `out_${i}`;
-        if (typeof output.name !== "string" || !output.name.trim() || names.has(output.name)) return;
-        names.add(output.name);
+    for (const [i, entry] of data.outputs.entries()) {
+        const output = typeof entry === "string" ? { name: entry } : entry;
+        if (!output || typeof output !== "object" || Array.isArray(output)) {
+            return `outputs[${i}] must be a name or an output descriptor.`;
+        }
+        const { name = `out_${i}` } = output;
+        if (typeof name !== "string" || !name.trim()) {
+            return `outputs[${i}] needs a nonempty string name.`;
+        }
+        if (names.has(name)) return `Duplicate output name "${name}".`;
+        names.add(name);
+        const type = output.type ?? "*";
+        if (!["STRING", "BOOLEAN", "FLOAT", "INT", "*"].includes(type)) {
+            return `Output "${name}" has unsupported type ${JSON.stringify(type)}. Use STRING, BOOLEAN, FLOAT, INT or *.`;
+        }
+        outputs.push({ ...output, name, type });
     }
 
-    const numOutputs = outputs.length;
-    const presets = Object.keys(data.settings);
-
-    if (!presets.length || presets.some(key => !key.trim())) return;
+    const { settings } = data;
+    if (!settings || typeof settings !== "object" || Array.isArray(settings)) {
+        return '"settings" must be an object mapping preset names to arrays.';
+    }
+    const presets = Object.keys(settings);
+    if (!presets.length) return 'Add at least one preset to "settings".';
     for (const key of presets) {
-        const values = data.settings?.[key];
-        if (!Array.isArray(values) || values.length != numOutputs) {
-            // TODO: Error notification
-            return;
+        if (!key.trim()) return "Preset names cannot be blank.";
+        const row = settings[key];
+        if (!Array.isArray(row)) return `Preset "${key}" must be an array.`;
+        if (row.length !== outputs.length) {
+            return `Preset "${key}" has ${row.length} values. Expected ${outputs.length} for ${outputs.map(o => o.name).join(", ")}.`;
         }
     }
 
-    const settings = Object.values(data.settings);
+    for (const [i, output] of outputs.entries()) {
+        const infer = output.type === "*";
+        for (const key of presets) {
+            const value = settings[key][i];
+            let actual;
+            if (typeof value === "string") actual = "STRING";
+            else if (typeof value === "boolean") actual = "BOOLEAN";
+            else if (Number.isFinite(value)) actual = Number.isInteger(value) ? "INT" : "FLOAT";
+            else {
+                // Error handlign
+                const received = Array.isArray(value) ? "an array"
+                    : value && typeof value === "object" ? "an object" : String(value);
+                return `Preset "${key}", output "${output.name}" requires a string, boolean or finite number. Got ${received}.`;
+            }
 
-    for (let i = 0; i < numOutputs; i++) {
-        const values = settings.map(e => e[i]);
-        let foundString = false;
-        let foundBool = false;
-        let foundInt = false;
-        let foundFloat = false;
-
-        if (!["STRING", "BOOLEAN", "FLOAT", "INT", "*"].includes(outputs[i].type)) {
-            // TODO: Error handling
-            return;
-        }
-        for (const value of values) {
-            switch(typeof value) {
-            case "string":
-                foundString = true;
-                break;
-            case "boolean":
-                foundBool = true;
-                break;
-            case "number":
-                if (!Number.isFinite(value)) return;
-                if (Number.isInteger(value)) {
-                    foundInt = true;
-                } else {
-                    foundFloat = true;
-                }
-                break;
-            default:
-                // TODO: Handle error
-                return;
+            if (output.type === "*" || (infer && output.type === "INT" && actual === "FLOAT")) {
+                output.type = actual;
+            } else if (output.type !== actual && !(output.type === "FLOAT" && actual === "INT")) {
+                return `Preset "${key}", output "${output.name}" has type ${actual}. Expected ${output.type}${infer ? " based on earlier presets" : ""}.`;
             }
-        }
-
-        if (foundString) {
-            if (foundBool || foundInt || foundFloat
-                || (outputs[i].type != "*" && outputs[i].type != "STRING")) {
-                    // TODO: Error handling
-                    return;
-                }
-            outputs[i].type = "STRING";
-        } else if (foundBool) {
-            if (foundInt || foundFloat
-                || (outputs[i].type != "*" && outputs[i].type != "BOOLEAN")) {
-                    // TODO: Error Handling
-                    return;
-                }
-            outputs[i].type = "BOOLEAN";
-        } else if (!foundInt && !foundFloat) {
-            // TODO: Error handlign
-            return;
-        } else {
-            if (["STRING", "BOOLEAN"].includes(outputs[i].type)) {
-                // TODO: Error Handling
-                return;
-            }
-            if (outputs[i].type == "INT" && foundFloat) {
-                // TODO: Error Handling
-                return;
-            }
-            if (outputs[i].type == "*" && foundFloat) {
-                outputs[i].type = "FLOAT";
-            } else if (outputs[i].type == "*" && foundInt) {
-                outputs[i].type = "INT";
-            }
-            // If we get here, the explicit numeric type is correct.
         }
     }
     return [outputs, presets];
@@ -162,6 +107,7 @@ function applyConfiguration(node, outputs, presets) {
 }
 
 const bindPromotedEditor = new WeakMap();
+const pendingRetries = new WeakMap();
 
 function refreshPromotedPreset(node) {
     if (node.comfyClass !== nodeName || !node.graph) return;
@@ -179,13 +125,14 @@ function setupPresets(node, configuring) {
     if (!config) return;
 
     let lastValid;
-    function update(json, editing = false) {
+    function update(json, editing = false, retrying = false) {
+        pendingRetries.delete(node);
         const parsed = parseJsonConfig(json);
-        if (!parsed) {
-            if (editing) {
+        if (typeof parsed === "string") {
+            if (!retrying) {
                 app.extensionManager.toast.add({
                     severity: "error", summary: "Invalid preset configuration",
-                    detail: "Check the JSON, output names, and preset row lengths and types. The previous configuration is still active.",
+                    detail: parsed,
                     life: 6000,
                 });
             }
@@ -196,8 +143,11 @@ function setupPresets(node, configuring) {
             const affected = node.outputs.filter((slot, i) => slot.links?.length &&
                 (slot.name !== outputs[i]?.name || slot.type !== outputs[i]?.type));
             if (affected.length) {
+                // Capture the submitted JSON, even if the user starts another draft.
+                pendingRetries.set(node, () => update(json, true, true));
+                if (retrying) return;
                 app.extensionManager.toast.add({
-                    severity: "warn", summary: "Preset change cancelled",
+                    severity: "warn", summary: "Preset change pending",
                     detail: `Disconnect these outputs before changing them: ${affected.map(s => s.name).join(", ")}`,
                     life: 6000,
                 });
@@ -210,7 +160,9 @@ function setupPresets(node, configuring) {
 
     // ComfyUI updates the widget value on every keystroke. Only commit on blur.
     function commit() {
-        if (!configuring.has(node) && config.value !== lastValid) update(config.value, true);
+        if (configuring.has(node)) return;
+        if (config.value === lastValid) pendingRetries.delete(node);
+        else update(config.value, true);
     }
     const editor = config.element ?? config.inputEl;
     editor?.addEventListener("blur", commit);
@@ -262,7 +214,15 @@ app.registerExtension({
         };
         nodeType.prototype.onConnectionsChange = function (side, slot, connected, link) {
             const result = onConnectionsChange?.apply(this, arguments);
-            if (connected && link && this.graph && !configuring.has(this)) {
+            if (configuring.has(this)) return result;
+            if (side === window.LiteGraph.OUTPUT && pendingRetries.has(this)) {
+                // Let LiteGraph finish updating slot links before reconciling outputs.
+                const retry = pendingRetries.get(this);
+                queueMicrotask(() => {
+                    if (pendingRetries.get(this) === retry) retry();
+                });
+            }
+            if (connected && link && this.graph) {
                 renameSubgraphPort(this, side, link);
                 if (String(link.origin_id) === "-10") {
                     queueMicrotask(() => refreshPromotedPreset(this));
