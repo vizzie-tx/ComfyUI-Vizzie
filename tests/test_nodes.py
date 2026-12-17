@@ -40,6 +40,26 @@ class NodeTests(unittest.TestCase):
                 self.assertEqual(node.INPUT_TYPES(), {"required": {"value": (kind, options)}})
                 self.assertEqual(getattr(node(), node.FUNCTION)(value=value), (value,))
 
+    def test_presets(self):
+        node = self.extension.NODE_CLASS_MAPPINGS["Vizzie_ConfigurablePresets"]
+        config = node.INPUT_TYPES()["required"]["config"]
+        self.assertTrue(config[1]["multiline"])
+        self.assertEqual(node.RETURN_TYPES[3], "*")
+        self.assertEqual(node().execute(config[1]["default"], "Portrait"), (832, 1216, 24, 5.5))
+        data = {"outputs": ["cfg", "name", "toggle"], "settings": {
+            "A": [4, "one", False], "B": [5.5, "two", True],
+        }}
+        result = node().execute(json.dumps(data), "A")
+        self.assertEqual(result, (4.0, "one", False))
+        self.assertIs(type(result[0]), float)
+        for invalid in [None, True, "4", [], {}]:
+            data["settings"]["B"][0] = invalid
+            self.assertIsInstance(node.VALIDATE_INPUTS(json.dumps(data), "A"), str)
+        for kind, value in [("INT", 1.5), ("BOOLEAN", 1), ("STRING", 1), ("BAD", 1)]:
+            config = json.dumps({"outputs": [{"type": kind}], "settings": {"A": [value]}})
+            with self.assertRaises(ValueError):
+                node().execute(config, "A")
+
     def test_combo_contract(self):
         node_id = "Vizzie_ConfigurableCombo"
         node = self.extension.NODE_CLASS_MAPPINGS[node_id]

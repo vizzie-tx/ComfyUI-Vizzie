@@ -2,9 +2,11 @@ import { app } from "../../scripts/app.js";
 
 const defaultTitles = new Map();
 const inputTitles = new Map();
+const useOutputNames = new Set();
 
-export function registerSubgraphPortTitle(nodeName, defaultTitle, preferredInputTitles) {
+export function registerSubgraphPortTitle(nodeName, defaultTitle, preferredInputTitles, useSlotNames = false) {
     defaultTitles.set(nodeName, defaultTitle);
+    if (useSlotNames) useOutputNames.add(nodeName);
     if (preferredInputTitles) inputTitles.set(nodeName, preferredInputTitles);
 }
 
@@ -15,7 +17,9 @@ export function renameSubgraphPort(node, side, link) {
     const nodeTitle = node.title?.trim();
     const customTitle = nodeTitle !== defaultTitles.get(node.comfyClass) &&
         nodeTitle !== node.comfyClass && nodeTitle !== node.constructor.title?.trim();
-    const title = inputTitle ?? (customTitle ? nodeTitle : undefined);
+    const outputTitle = side === LiteGraph.OUTPUT && useOutputNames.has(node.comfyClass)
+        ? node.outputs?.[link.origin_slot]?.name : undefined;
+    const title = outputTitle ?? inputTitle ?? (customTitle ? nodeTitle : undefined);
     if (!title) return;
 
     const graph = node.graph;
