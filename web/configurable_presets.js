@@ -116,8 +116,12 @@ function refreshPromotedPreset(node) {
     if (!preset) return;
     const promoted = subgraphWidgetForWidget(node, preset);
     if (!promoted?.options) return;
-    promoted.options.values = preset.options.values;
-    if (promoted.value !== preset.value) promoted.value = preset.value;
+    // A restored subgraph instance can have its own selection.
+    const values = preset.options.values;
+    const selected = promoted.value;
+    const next = values.includes(selected) ? selected : preset.value;
+    promoted.options.values = values;
+    if (promoted.value !== next) promoted.value = next;
 }
 
 function setupPresets(node, configuring) {

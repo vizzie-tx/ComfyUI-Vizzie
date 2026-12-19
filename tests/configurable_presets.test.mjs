@@ -196,3 +196,22 @@ test("blur reports specific parser errors without replacing the active configura
         assert.equal(config.serializeValue(), initial);
     }
 });
+
+test("tab restore keeps a valid promoted selection across graph refreshes", () => {
+    const node = new Presets();
+    const input = {linkIds: [1]};
+    const promoted = {widgetId: 2, options: {}, value: "B"};
+    node.graph = {
+        inputs: [input], nodes: [node],
+        getLink: () => ({target_slot: 0}), getNodeById: () => node,
+    };
+    app.graph = {nodes: [{subgraph: node.graph, inputs: [{_subgraphSlot: input, widgetId: 2}], widgets: [promoted]}]};
+    node.configure({config: JSON.stringify({outputs: ["width"], settings: {A: [1], B: [2]}}), preset: "A"});
+    extensionHooks.afterConfigureGraph();
+    extensionHooks.afterLoadGraph();
+    assert.equal(promoted.value, "B");
+    assert.deepEqual(promoted.options.values, ["A", "B"]);
+    promoted.value = "removed";
+    extensionHooks.afterLoadGraph();
+    assert.equal(promoted.value, "A");
+});
